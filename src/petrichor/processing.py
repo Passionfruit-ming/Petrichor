@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Dict, Tuple, Optional
 from collections import OrderedDict
 from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import os
 import math
@@ -52,6 +52,9 @@ PARTICLE_DENSITY = 2.65
 ERA5_FILL_ABSOLUTE_HUMIDITY = False
 ERA5_AREA_BUFFER_DEG = 0.1
 APPLY_SM_SMOOTHING = True
+
+# Created lazily because TimezoneFinder builds an in-memory spatial index.
+_TIMEZONE_FINDER = None
 
 def _cfg_get(cfg: dict, key: str, default=None):
     """
@@ -557,6 +560,69 @@ def continuous_hourly_timestamps(
 # ERA5-LAND METEOROLOGICAL GAP FILLING
 # ==============================================================================
 
+def infer_timezone_name(latitude: float, longitude: float) -> str:
+    """Return the IANA timezone name containing a geographic coordinate.
+
+    The lookup is performed locally by ``timezonefinder``; no network request
+    is made. Keeping this function public allows the future metadata generator
+    to reuse the same timezone resolution logic.
+    """
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Latitude and longitude must be numeric.") from exc
+
+    if not np.isfinite(latitude) or not -90.0 <= latitude <= 90.0:
+        raise ValueError(f"Latitude must be between -90 and 90; got {latitude}.")
+    if not np.isfinite(longitude) or not -180.0 <= longitude <= 180.0:
+        raise ValueError(f"Longitude must be between -180 and 180; got {longitude}.")
+
+    try:
+        from timezonefinder import TimezoneFinder
+    except ImportError as exc:
+        raise RuntimeError(
+            "Automatic timezone detection requires the 'timezonefinder' package. "
+            "Install it with: pip install timezonefinder"
+        ) from exc
+
+    global _TIMEZONE_FINDER
+    if _TIMEZONE_FINDER is None:
+        _TIMEZONE_FINDER = TimezoneFinder(in_memory=True)
+
+    timezone_name = _TIMEZONE_FINDER.timezone_at(
+        lat=latitude,
+        lng=longitude,
+    )
+    if not timezone_name:
+        raise ValueError(
+            "No timezone could be determined for "
+            f"latitude={latitude}, longitude={longitude}."
+        )
+
+    ZoneInfo(timezone_name)
+    return timezone_name
+
+
+def _timezone_from_coordinates(cfg: dict):
+    """Infer a ZoneInfo object from the configured site coordinates."""
+    latitude = _cfg_get(cfg, "site_latitude", None)
+    longitude = _cfg_get(cfg, "site_longitude", None)
+    if _is_missing_config_value(latitude) or _is_missing_config_value(longitude):
+        raise ValueError(
+            "site_latitude and site_longitude are required when timezone is "
+            "missing or set to 'auto'."
+        )
+
+    timezone_name = infer_timezone_name(latitude, longitude)
+    print(
+        "[TIMEZONE] Inferred "
+        f"'{timezone_name}' from latitude={float(latitude)}, "
+        f"longitude={float(longitude)}."
+    )
+    return ZoneInfo(timezone_name)
+
+
 def _parse_site_timezone(cfg: dict):
     """
     Return the site timezone used to convert ERA5-Land UTC timestamps to
@@ -566,12 +632,20 @@ def _parse_site_timezone(cfg: dict):
     ----------------------
     - site.timezone / config.timezone as an IANA name, e.g. "Europe/Berlin"
     - numeric UTC offset, e.g. 0, 1, 10, -5
-    - empty / missing -> UTC
+    - "auto" or empty / missing -> infer an IANA timezone from coordinates
+
+    Automatic lookup requires the optional ``timezonefinder`` dependency. If
+    inference is unavailable, UTC is retained as a safe backwards-compatible
+    fallback and a warning explains how to enable the feature.
     """
     tz_value = _cfg_get(cfg, "timezone", None)
 
-    if tz_value in (None, "", "null"):
-        return timezone.utc
+    if _is_missing_config_value(tz_value) or str(tz_value).strip().lower() == "auto":
+        try:
+            return _timezone_from_coordinates(cfg)
+        except (RuntimeError, ValueError, ZoneInfoNotFoundError) as exc:
+            print(f"[TIMEZONE][WARN] {exc} Falling back to UTC.")
+            return timezone.utc
 
     if isinstance(tz_value, (int, float, np.integer, np.floating)):
         return timezone(timedelta(hours=float(tz_value)))
@@ -586,8 +660,15 @@ def _parse_site_timezone(cfg: dict):
     try:
         return ZoneInfo(tz_text)
     except Exception:
-        print(f"[ERA5][WARN] Invalid timezone '{tz_text}'. Falling back to UTC.")
-        return timezone.utc
+        print(
+            f"[TIMEZONE][WARN] Invalid timezone '{tz_text}'. "
+            "Trying site coordinates instead."
+        )
+        try:
+            return _timezone_from_coordinates(cfg)
+        except (RuntimeError, ValueError, ZoneInfoNotFoundError) as exc:
+            print(f"[TIMEZONE][WARN] {exc} Falling back to UTC.")
+            return timezone.utc
 
 
 def _days_in_month(year: int, month: int) -> list[str]:
@@ -1371,7 +1452,7 @@ def _load_rc_table() -> np.ndarray:
         produce a wrong Rc for every site.
     """
     try:
-        from .rc_table import cutoff_rigidity as rc_table
+        from src.rc_table import cutoff_rigidity as rc_table
     except Exception as exc:
         raise RuntimeError(
             "[Rc] Could not import src.rc_table.cutoff_rigidity. "
