@@ -34,10 +34,10 @@ import pandas as pd
 import numpy as np
 from pathlib import Path
 
-from .processing import *
-from .analysis import run_analysis_exports
-from .visualization import *
-from . import processing
+from src.processing import *
+from src.analysis import run_analysis_exports
+from src.visualization import *
+import src.processing as processing
 
 
 # ==============================================================================
@@ -59,6 +59,50 @@ def _save_json(p: Path, obj: dict) -> None:
         obj = {**obj, "config": cfg_copy}
     with open(p, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2, ensure_ascii=False)
+
+
+def _resolve_and_persist_timezone(field_json_path: Path, config: dict) -> None:
+    """Replace an automatic timezone setting with its inferred IANA name.
+
+    A user-supplied numeric UTC offset or IANA timezone is left unchanged.
+    Missing values and the string ``"auto"`` are resolved from the configured
+    site coordinates and written back to the same JSON file.
+    """
+    timezone_value = _cfg_get(config, "timezone", None)
+    is_auto = timezone_value is None or str(timezone_value).strip().lower() in {
+        "", "auto", "null", "none",
+    }
+    if not is_auto:
+        return
+
+    latitude = _cfg_get(config, "site_latitude", None)
+    longitude = _cfg_get(config, "site_longitude", None)
+    timezone_name = infer_timezone_name(latitude, longitude)
+
+    # Preserve the user's current config structure. Prefer an existing site or
+    # field section; otherwise create the modern site section.
+    if isinstance(config.get("site"), dict):
+        target_section = config["site"]
+    elif isinstance(config.get("field"), dict):
+        target_section = config["field"]
+    elif "timezone" in config:
+        config["timezone"] = timezone_name
+        target_section = None
+    else:
+        target_section = config.setdefault("site", {})
+
+    if target_section is not None:
+        target_section["timezone"] = timezone_name
+
+    _save_json(field_json_path, config)
+    print(
+        f"[TIMEZONE] Inferred '{timezone_name}' from "
+        f"latitude={float(latitude)}, longitude={float(longitude)}."
+    )
+    print(
+        f"[TIMEZONE] Updated {field_json_path.name}: "
+        f"timezone='{timezone_name}'."
+    )
 
 
 def _cfg_get(cfg: dict, key: str, default=None):
@@ -452,6 +496,8 @@ def run_one_site(project_root: Path, field_json_path: Path):
         config = _create_field_json_interactive(field_json_path)
     else:
         config = _load_json(field_json_path)
+
+    _resolve_and_persist_timezone(field_json_path, config)
 
     validate_processing_config(config)
 
