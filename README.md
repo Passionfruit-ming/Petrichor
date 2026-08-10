@@ -74,7 +74,7 @@ To process every site folder under `input/`:
 python -m src.main --site-dir input
 ```
 
-See the Wiki pages for **[input time-series data](../../wiki/Input-Timeseries-Data)**, **[metadata configuration](https://github.com/Ming-Guo-Ming/Petrichor/wiki/3.-Metadata)**, and **[N0 calibration](../../wiki/N0-Calibration)** before preparing a new site.
+See the Wiki pages for **[input time-series data](https://github.com/Ming-Guo-Ming/Petrichor/wiki/5.-Input-file)**, **[metadata configuration](https://github.com/Ming-Guo-Ming/Petrichor/wiki/3.-Metadata)**, and **[N0 calibration]([../../wiki/N0-Calibration](https://github.com/Ming-Guo-Ming/Petrichor/wiki/5.-Input-file))** before preparing a new site.
 
 ## Outputs
 
