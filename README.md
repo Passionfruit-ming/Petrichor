@@ -91,7 +91,7 @@ output/USA011/
 - `figures/` contains correction, soil-moisture, uncertainty, and quick-look plots.
 - `logs/` contains a human-readable site summary.
 
-For a description of every file and important output column, see **[Final Outputs](../../wiki/Final-Outputs)**.
+For a description of every file and important output column, see **[Final Outputs](../../wiki/Output)**.
 
 ## Example
 
