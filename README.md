@@ -41,7 +41,7 @@ To use ERA5-Land meteorological gap filling, also install:
 python -m pip install "cdsapi>=0.7.7" xarray netcdf4
 ```
 
-ERA5-Land downloads require each user to create their own Copernicus Climate Data Store account, accept the relevant dataset terms, and configure a personal `.cdsapirc` file. Never upload API credentials to GitHub. See **[ERA5-Land configuration](../../wiki/ERA5-Land-Configuration)** in the Wiki for the complete setup procedure.
+ERA5-Land downloads require each user to create their own Copernicus Climate Data Store account, accept the relevant dataset terms, and configure a personal `.cdsapirc` file. Never upload API credentials to GitHub. See **[ERA5-Land configuration](https://github.com/Ming-Guo-Ming/Petrichor/wiki/How-to-use-Petrichor#additionally-configuring-era5-land-gap-filling)** in the Wiki for the complete setup procedure.
 
 ## Running Petrichor
 
